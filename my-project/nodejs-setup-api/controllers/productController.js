@@ -1,6 +1,48 @@
 const Product = require('../models/Product');
 
-// Get all products
+/**
+ * Error Response Handler
+ * @param {Response} res - Express response object
+ * @param {number} statusCode - HTTP status code
+ * @param {string} message - Error message
+ * @param {Error} error - Error object
+ */
+const handleError = (res, statusCode, message, error) => {
+    return res.status(statusCode).json({
+        success: false,
+        message,
+        error: error.message
+    });
+};
+
+/**
+ * Success Response Handler
+ * @param {Response} res - Express response object
+ * @param {number} statusCode - HTTP status code
+ * @param {any} data - Response data
+ * @param {string} [message] - Optional success message
+ */
+const handleSuccess = (res, statusCode, data, message = null) => {
+    const response = {
+        success: true,
+        ...(message && { message }),
+        ...(Array.isArray(data) && { count: data.length }),
+        data
+    };
+    return res.status(statusCode).json(response);
+};
+
+/**
+ * Get all products with filtering, sorting, and pagination
+ * @route GET /api/v1/products
+ * @param {Object} req.query
+ * @param {string} [req.query.category] - Filter by category
+ * @param {number} [req.query.minPrice] - Minimum price filter
+ * @param {number} [req.query.maxPrice] - Maximum price filter
+ * @param {string} [req.query.sortBy] - Sort field:order (e.g., "price:desc")
+ * @param {number} [req.query.limit=10] - Results per page
+ * @param {number} [req.query.page=1] - Page number
+ */
 exports.getAllProducts = async (req, res) => {
     try {
         const { category, minPrice, maxPrice, sortBy, limit = 10, page = 1 } = req.query;
@@ -95,39 +137,28 @@ exports.createProduct = async (req, res) => {
 
 
 
-/// Update product option 1// exports.updateProduct = (req, res) => {
-updateProduct = (req, res) => {
-    const { id } = req.params;
-    const updatedData = req.body;
-
-    Product.findByIdAndUpdate(id, updatedData, { new: true, runValidators: true })
-        .then(product => {
-            if (!product) {
-                return res.status(404).json({
-                    success: false,
-                    message: 'Product not found'
-                });
-            }
-            res.status(200).json({
-                success: true,
-                data: product
-            });
-        })
-        .catch(error => {
-            res.status(400).json({
-                success: false,
-                message: 'Error updating product',
-                error: error.message
-            });
-        });
-};
-
-// Update product
+/**
+ * Update a product by ID
+ * @route PUT /api/v1/products/:id
+ * @param {string} req.params.id - Product ID
+ * @param {Object} req.body - Updated product data
+ */
 exports.updateProduct = async (req, res) => {
     try {
+        const allowedUpdates = ['name', 'description', 'price', 'category', 'stock', 'imageUrl', 'isActive'];
+        const updates = Object.keys(req.body)
+            .filter(key => allowedUpdates.includes(key))
+            .reduce((obj, key) => {
+                obj[key] = req.body[key];
+                return obj;
+            }, {});
+
+        // Add automatic timestamp
+        updates.updatedAt = Date.now();
+
         const product = await Product.findByIdAndUpdate(
             req.params.id,
-            req.body,
+            updates,
             {
                 new: true,
                 runValidators: true
@@ -135,44 +166,23 @@ exports.updateProduct = async (req, res) => {
         );
 
         if (!product) {
-            return res.status(404).json({
-                success: false,
-                message: 'Product not found'
-            });
+            return handleError(res, 404, 'Product not found', new Error('Product not found'));
         }
 
-        res.status(200).json({
-            success: true,
-            data: product
-        });
+        return handleSuccess(res, 200, product);
     } catch (error) {
-        res.status(400).json({
-            success: false,
-            message: 'Error updating product',
-            error: error.message
-        });
+        return handleError(res, 400, 'Error updating product', error);
     }
 };
-
-
-
-    const updated = {
-        ...products[index],
-        ...(name !== undefined ? && { name } : {}),
-        ...Product(price !== undefined ? && { price } : {}),
-        ...(description !== undefined ? && { description } : {}),
-        ...(category !== undefined && ? { category } : {}),
-        ...(stock !== undefined ? && { stock } : {}),
-        ...(imageUrl !== undefined ? && { imageUrl } : {}),       
-
-        updatedAt: Date.now(),
-
-    };
     products[index] = updated;
 
 
 
-// Delete product (soft delete)
+/**
+ * Soft delete a product by setting isActive to false
+ * @route DELETE /api/v1/products/:id
+ * @param {string} req.params.id - Product ID
+ */
 exports.deleteProduct = async (req, res) => {
     try {
         const product = await Product.findByIdAndUpdate(
@@ -182,96 +192,83 @@ exports.deleteProduct = async (req, res) => {
         );
 
         if (!product) {
-            return res.status(404).json({
-                success: false,
-                message: 'Product not found'
-            });
+            return handleError(res, 404, 'Product not found', new Error('Product not found'));
         }
 
-        res.status(200).json({
-            success: true,
-            message: 'Product successfully deleted'
-        });
+        return handleSuccess(res, 200, null, 'Product successfully deleted');
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error deleting product',
-            error: error.message
-        });
+        return handleError(res, 500, 'Error deleting product', error);
     }
 };
 
-// Hard delete product (admin only)
+/**
+ * Permanently delete a product (Admin only)
+ * @route DELETE /api/v1/products/:id/permanent
+ * @param {string} req.params.id - Product ID
+ * @requires admin
+ */
 exports.hardDeleteProduct = async (req, res) => {
     try {
         const product = await Product.findByIdAndDelete(req.params.id);
 
         if (!product) {
-            return res.status(404).json({
-                success: false,
-                message: 'Product not found'
-            });
+            return handleError(res, 404, 'Product not found', new Error('Product not found'));
         }
 
-        res.status(200).json({
-            success: true,
-            message: 'Product permanently deleted'
-        });
+        return handleSuccess(res, 200, null, 'Product permanently deleted');
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error deleting product',
-            error: error.message
-        });
+        return handleError(res, 500, 'Error deleting product', error);
     }
 };
 
-// Bulk operations
+/**
+ * Bulk create multiple products
+ * @route POST /api/v1/products/bulk
+ * @param {Array<Object>} req.body - Array of product objects
+ * @requires admin
+ */
 exports.bulkCreateProducts = async (req, res) => {
     try {
+        if (!Array.isArray(req.body)) {
+            return handleError(res, 400, 'Request body must be an array', new Error('Invalid input'));
+        }
+
         const products = await Product.insertMany(req.body);
-        
-        res.status(201).json({
-            success: true,
-            count: products.length,
-            data: products
-        });
+        return handleSuccess(res, 201, products);
     } catch (error) {
-        res.status(400).json({
-            success: false,
-            message: 'Error creating products',
-            error: error.message
-        });
+        return handleError(res, 400, 'Error creating products', error);
     }
 };
 
-// Update stock
+/**
+ * Update product stock quantity
+ * @route PATCH /api/v1/products/:id/stock
+ * @param {string} req.params.id - Product ID
+ * @param {number} req.body.quantity - Stock quantity change (positive or negative)
+ */
 exports.updateStock = async (req, res) => {
     try {
         const { quantity } = req.body;
+
+        if (typeof quantity !== 'number') {
+            return handleError(res, 400, 'Quantity must be a number', new Error('Invalid input'));
+        }
         
         const product = await Product.findByIdAndUpdate(
             req.params.id,
             { $inc: { stock: quantity } },
-            { new: true, runValidators: true }
+            { 
+                new: true,
+                runValidators: true
+            }
         );
 
         if (!product) {
-            return res.status(404).json({
-                success: false,
-                message: 'Product not found'
-            });
+            return handleError(res, 404, 'Product not found', new Error('Product not found'));
         }
 
-        res.status(200).json({
-            success: true,
-            data: product
-        });
+        return handleSuccess(res, 200, product);
     } catch (error) {
-        res.status(400).json({
-            success: false,
-            message: 'Error updating stock',
-            error: error.message
-        });
+        return handleError(res, 400, 'Error updating stock', error);
     }
 };
